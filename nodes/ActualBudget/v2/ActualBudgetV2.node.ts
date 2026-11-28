@@ -10,7 +10,7 @@ import {
   NodeOperationError,
 } from "n8n-workflow";
 
-import { init, shutdown } from "@actual-app/api";
+import { init, shutdown, sync } from "@actual-app/api";
 
 import { runExclusive } from "../executionQueue";
 
@@ -201,6 +201,10 @@ export async function runActualBudget(
       try {
         const budgetId = resolveBudgetId(itemIndex, auth);
         if (budgetId !== loadedBudgetId) {
+          // Actual syncs writes after a delay, and loading another budget cancels it.
+          if (loadedBudgetId !== undefined) {
+            await sync();
+          }
           await downloadBudgetWithAuth(auth, budgetId);
           loadedBudgetId = budgetId;
         }
