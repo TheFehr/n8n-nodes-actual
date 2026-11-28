@@ -1,8 +1,31 @@
 import { IDataObject, IExecuteFunctions, INodeProperties, NodeOperationError } from "n8n-workflow";
 
-import { createCategory, deleteCategory, getCategories, updateCategory } from "@actual-app/api";
+import {
+  aqlQuery,
+  createCategory,
+  deleteCategory,
+  getCategories,
+  q,
+  updateCategory,
+} from "@actual-app/api";
 
-import { resourceLocatorField } from "../GenericFunctions";
+import { ActualLib, resourceLocatorField } from "../GenericFunctions";
+
+/** Template types Actual can apply. "error" (an unparsable note line) is deliberately absent. */
+const TEMPLATE_TYPES = [
+  "average",
+  "by",
+  "copy",
+  "goal",
+  "limit",
+  "percentage",
+  "periodic",
+  "refill",
+  "remainder",
+  "schedule",
+  "simple",
+  "spend",
+];
 
 export const categoryOperation: INodeProperties = {
   displayName: "Operation",
@@ -31,6 +54,16 @@ export const categoryOperation: INodeProperties = {
       action: "Get all categories",
     },
     {
+      name: "Get Templates",
+      value: "getCategoryTemplates",
+      action: "Get the budget templates of a category",
+    },
+    {
+      name: "Set Templates",
+      value: "setCategoryTemplates",
+      action: "Set the budget templates of a category",
+    },
+    {
       name: "Update",
       value: "updateCategory",
       action: "Update a category",
@@ -49,7 +82,12 @@ export const categoryFields: INodeProperties[] = [
     displayOptions: {
       show: {
         resource: ["category"],
-        operation: ["updateCategory", "deleteCategory"],
+        operation: [
+          "updateCategory",
+          "deleteCategory",
+          "getCategoryTemplates",
+          "setCategoryTemplates",
+        ],
       },
     },
   }),
@@ -144,6 +182,21 @@ export const categoryFields: INodeProperties[] = [
       },
     ],
   },
+  {
+    displayName: "Templates",
+    name: "templates",
+    type: "json",
+    default: "[]",
+    required: true,
+    description:
+      'JSON array of templates, replacing all existing ones (an empty array removes them), e.g. [{"type": "simple", "monthly": 50, "directive": "template", "priority": 0}]. Use the format returned by Get Templates. The category is then managed in Actual\'s template editor, and #template lines in its note are ignored.',
+    displayOptions: {
+      show: {
+        resource: ["category"],
+        operation: ["setCategoryTemplates"],
+      },
+    },
+  },
   resourceLocatorField({
     displayName: "Transfer Category",
     name: "transferCategoryId",
@@ -160,6 +213,7 @@ export const categoryFields: INodeProperties[] = [
 
 export async function executeCategory(
   context: IExecuteFunctions,
+  actual: ActualLib,
   itemIndex: number,
   operation: string,
 ): Promise<IDataObject | IDataObject[]> {
@@ -171,6 +225,10 @@ export async function executeCategory(
       return (await getCategories()) as unknown as IDataObject[];
     case "createCategory":
       return handleCreateCategory(context, itemIndex);
+    case "getCategoryTemplates":
+      return readCategoryTemplates(context, getCategoryId(context, itemIndex));
+    case "setCategoryTemplates":
+      return handleSetCategoryTemplates(context, actual, itemIndex);
     case "updateCategory":
       return handleUpdateCategory(context, itemIndex);
     case "deleteCategory":
@@ -208,6 +266,73 @@ async function handleUpdateCategory(
   const fields = context.getNodeParameter("updateFields", itemIndex) as IDataObject;
   await updateCategory(id, fields);
   return { success: true, id, ...fields };
+}
+
+async function readCategoryTemplates(context: IExecuteFunctions, id: string): Promise<IDataObject> {
+  const { data } = (await aqlQuery(
+    q("categories").filter({ id }).select(["id", "name", "goal_def", "template_settings"]),
+  )) as {
+    data: Array<{
+      id: string;
+      name: string;
+      goal_def: string | null;
+      template_settings: { source?: string } | null;
+    }>;
+  };
+  const category = data[0];
+  if (!category) {
+    throw new NodeOperationError(context.getNode(), `Category "${id}" not found`);
+  }
+  return {
+    id: category.id,
+    name: category.name,
+    source: category.template_settings?.source ?? "notes",
+    templates: category.goal_def ? (JSON.parse(category.goal_def) as IDataObject[]) : [],
+  };
+}
+
+function parseTemplates(context: IExecuteFunctions, itemIndex: number): IDataObject[] {
+  const fail = (message: string) =>
+    new NodeOperationError(context.getNode(), message, { itemIndex });
+
+  let templates = context.getNodeParameter("templates", itemIndex) as unknown;
+  if (typeof templates === "string") {
+    try {
+      templates = JSON.parse(templates);
+    } catch {
+      throw fail('"templates" field contains invalid JSON');
+    }
+  }
+  if (!Array.isArray(templates)) {
+    throw fail('"templates" must be a JSON array');
+  }
+  templates.forEach((template: IDataObject | null, index) => {
+    if (!TEMPLATE_TYPES.includes(template?.type as string)) {
+      throw fail(`Template ${index}: "type" must be one of ${TEMPLATE_TYPES.join(", ")}`);
+    }
+    if (template?.directive !== "template" && template?.directive !== "goal") {
+      throw fail(`Template ${index}: "directive" must be "template" or "goal"`);
+    }
+  });
+  return templates as IDataObject[];
+}
+
+async function handleSetCategoryTemplates(
+  context: IExecuteFunctions,
+  actual: ActualLib,
+  itemIndex: number,
+): Promise<IDataObject> {
+  const id = getCategoryId(context, itemIndex);
+  const templates = parseTemplates(context, itemIndex);
+  // Fails for an unknown ID, which the handler below would otherwise write to silently.
+  await readCategoryTemplates(context, id);
+  // No public API method exists for templates, so this uses Actual's internal handler.
+  await actual.send("budget/set-category-automations", {
+    categoriesWithTemplates: [{ id, templates: templates as never }],
+    // "ui" stops Actual from regenerating the templates from the category note.
+    source: "ui",
+  });
+  return readCategoryTemplates(context, id);
 }
 
 async function handleDeleteCategory(

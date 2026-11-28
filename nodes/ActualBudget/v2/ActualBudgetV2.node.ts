@@ -14,7 +14,7 @@ import { init, shutdown } from "@actual-app/api";
 
 import { runExclusive } from "../executionQueue";
 
-import { Credentials, downloadBudgetWithAuth } from "./GenericFunctions";
+import { ActualLib, Credentials, downloadBudgetWithAuth } from "./GenericFunctions";
 
 import { accountOperation, accountFields, executeAccount } from "./actions/account";
 import { budgetOperation, budgetFields, executeBudget } from "./actions/budget";
@@ -192,7 +192,7 @@ export async function runActualBudget(
   const resource = context.getNodeParameter("resource", 0) as string;
   const operation = context.getNodeParameter("operation", 0) as string;
   const auth = (await context.getCredentials("actualBudgetApi", 0)) as Credentials;
-  await initializeActualBudget(auth);
+  const actual = await initializeActualBudget(auth);
 
   try {
     let loadedBudgetId: string | undefined;
@@ -205,7 +205,7 @@ export async function runActualBudget(
           loadedBudgetId = budgetId;
         }
 
-        const elementData = await dispatch(context, itemIndex, resource, operation);
+        const elementData = await dispatch(context, actual, itemIndex, resource, operation);
         if (Array.isArray(elementData)) {
           returnData.push(...elementData);
         } else {
@@ -238,6 +238,7 @@ export async function runActualBudget(
 
 async function dispatch(
   context: IExecuteFunctions,
+  actual: ActualLib,
   itemIndex: number,
   resource: string,
   operation: string,
@@ -248,7 +249,7 @@ async function dispatch(
     case "budget":
       return executeBudget(context, itemIndex, operation);
     case "category":
-      return executeCategory(context, itemIndex, operation);
+      return executeCategory(context, actual, itemIndex, operation);
     case "categoryGroup":
       return executeCategoryGroup(context, itemIndex, operation);
     case "note":
@@ -270,8 +271,8 @@ async function dispatch(
   }
 }
 
-async function initializeActualBudget(auth: Credentials): Promise<void> {
-  await init({
+async function initializeActualBudget(auth: Credentials): Promise<ActualLib> {
+  return init({
     serverURL: auth.url,
     password: auth.password,
   });

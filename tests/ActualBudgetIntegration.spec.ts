@@ -696,6 +696,136 @@ describe.skipIf(!runIntegration)("ActualBudget Integration", () => {
     }
   }, 30000);
 
+  it("should set and get category templates, overriding note templates", async () => {
+    const params = { resource: "category", categoryId };
+    const run = async (extra: Record<string, unknown>) =>
+      (await runNode({ ...params, ...extra }))[0][0].json as Record<string, unknown>;
+    const templates = [{ type: "simple", monthly: 50, directive: "template", priority: 0 }];
+
+    try {
+      await runNode({
+        resource: "note",
+        operation: "updateNote",
+        entityId: categoryId,
+        note: "#template 10",
+      });
+
+      const set = await run({
+        operation: "setCategoryTemplates",
+        templates: JSON.stringify(templates),
+      });
+      expect(set).toMatchObject({ id: categoryId, source: "ui", templates });
+
+      // Applying templates re-reads notes; a "ui" category must keep what was set.
+      await runNode({
+        resource: "budget",
+        operation: "setBudgetAmount",
+        month: testMonth,
+        categoryId,
+        amount: 0,
+      });
+      const lib = await api.init({ serverURL, password, dataDir });
+      await api.downloadBudget(budgetId);
+      await lib.send("budget/apply-single-template", { month: testMonth, category: categoryId });
+      const month = await api.getBudgetMonth(testMonth);
+      await api.shutdown();
+      const budgeted = month.categoryGroups
+        .flatMap((g) => (g as { categories: Array<{ id: string; budgeted: number }> }).categories)
+        .find((c) => c.id === categoryId)?.budgeted;
+      expect(budgeted).toBe(5000);
+
+      expect(await run({ operation: "getCategoryTemplates" })).toMatchObject({
+        source: "ui",
+        templates,
+      });
+    } finally {
+      const cleared = await run({ operation: "setCategoryTemplates", templates: "[]" });
+      expect(cleared.templates).toEqual([]);
+      await runNode({
+        resource: "note",
+        operation: "updateNote",
+        entityId: categoryId,
+        note: "",
+      });
+    }
+  }, 60000);
+
+  it("should store every template type unchanged and let Actual apply them", async () => {
+    const run = async (extra: Record<string, unknown>) =>
+      (await runNode({ resource: "category", categoryId, ...extra }))[0][0].json as Record<
+        string,
+        unknown
+      >;
+    const base = { directive: "template", priority: 0 };
+    const templates = [
+      { ...base, type: "simple", monthly: 50 },
+      {
+        ...base,
+        type: "periodic",
+        amount: 10,
+        period: { period: "month", amount: 1 },
+        starting: `${testMonth}-01`,
+      },
+      { ...base, type: "by", amount: 120, month: "2030-12" },
+      { ...base, type: "spend", amount: 120, month: "2030-12", from: testMonth },
+      { ...base, type: "percentage", percent: 10, previous: false, category: "all income" },
+      { ...base, type: "schedule", name: "Missing schedule" },
+      { ...base, type: "average", numMonths: 3 },
+      { ...base, type: "copy", lookBack: 1 },
+      { ...base, type: "refill" },
+      { type: "remainder", weight: 1, directive: "template", priority: null },
+      {
+        type: "limit",
+        amount: 500,
+        hold: false,
+        period: "monthly",
+        directive: "template",
+        priority: null,
+      },
+      { type: "goal", amount: 1000, directive: "goal" },
+    ];
+
+    const applyAndGetBudgeted = async () => {
+      const lib = await api.init({ serverURL, password, dataDir });
+      try {
+        await api.downloadBudget(budgetId);
+        await lib.send("budget/apply-single-template", { month: testMonth, category: categoryId });
+        const month = await api.getBudgetMonth(testMonth);
+        return month.categoryGroups
+          .flatMap((g) => (g as { categories: Array<{ id: string; budgeted: number }> }).categories)
+          .find((c) => c.id === categoryId)?.budgeted;
+      } finally {
+        await api.shutdown();
+      }
+    };
+
+    try {
+      const set = await run({ operation: "setCategoryTemplates", templates });
+      expect(set.templates).toEqual(templates);
+      expect((await run({ operation: "getCategoryTemplates" })).templates).toEqual(templates);
+
+      // Two stacked templates plus a goal: Actual must add them up.
+      await run({
+        operation: "setCategoryTemplates",
+        templates: [templates[0], templates[1], templates.at(-1)],
+      });
+      expect(await applyAndGetBudgeted()).toBe(6000);
+    } finally {
+      await run({ operation: "setCategoryTemplates", templates: "[]" });
+    }
+  }, 60000);
+
+  it("should fail to set templates on a nonexistent category", async () => {
+    await expect(
+      runNode({
+        resource: "category",
+        operation: "setCategoryTemplates",
+        categoryId: "00000000-0000-0000-0000-000000000000",
+        templates: "[]",
+      }),
+    ).rejects.toThrow(/not found/);
+  }, 30000);
+
   it("should create, list, update, and delete a payee via the node", async () => {
     const payeeName = `E2E Test New Payee ${Date.now()}`;
     const createResult = await runNode({
