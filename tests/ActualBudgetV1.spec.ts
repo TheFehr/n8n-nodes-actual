@@ -30,6 +30,7 @@ vi.mock("@actual-app/api", () => ({
     .mockResolvedValue([{ id: "tx-001", date: "2024-01-15", amount: -1000, account: "acc-1" }]),
   setBudgetAmount: vi.fn().mockResolvedValue(undefined),
   shutdown: vi.fn().mockResolvedValue(undefined),
+  sync: vi.fn(),
 }));
 
 import * as actualApi from "@actual-app/api";

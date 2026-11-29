@@ -1,4 +1,4 @@
-import { describe, it, expect, afterAll } from "vitest";
+import { describe, it, expect, afterAll, beforeEach } from "vitest";
 import { ActualBudgetV2 } from "../nodes/ActualBudget/v2/ActualBudgetV2.node";
 import { ActualBudgetV3 } from "../nodes/ActualBudget/v3/ActualBudgetV3.node";
 import { NodeApiError } from "n8n-workflow";
@@ -45,6 +45,17 @@ describe.skipIf(!runIntegration)("ActualBudget Integration", () => {
   }
 
   const dataDir = mkdtempSync(join(tmpdir(), "actual-integration-"));
+
+  // The server allows 500 requests a minute, which this suite exceeds. Before a test that
+  // might not fit into what is left, wait for the allowance to reset.
+  beforeEach(async () => {
+    const { headers } = await fetch(`${serverURL}/account/needs-bootstrap`);
+    const remaining = Number(headers.get("ratelimit-remaining") ?? Infinity);
+    if (remaining < 100) {
+      const seconds = Number(headers.get("ratelimit-reset") ?? 60) + 1;
+      await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+    }
+  }, 90000);
 
   afterAll(async () => {
     // No need to delete transactions — the docker volume is wiped on teardown.

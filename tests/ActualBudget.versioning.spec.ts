@@ -4,6 +4,7 @@ vi.mock("@actual-app/api", () => ({
   init: vi.fn(),
   downloadBudget: vi.fn(),
   shutdown: vi.fn(),
+  sync: vi.fn(),
   importTransactions: vi.fn(),
   getTransactions: vi.fn(),
   getBudgetMonth: vi.fn(),

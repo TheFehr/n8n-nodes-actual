@@ -20,6 +20,7 @@ import {
   shutdown,
 } from "@actual-app/api";
 
+import { BudgetSession } from "../budgetSession";
 import { runExclusive } from "../executionQueue";
 
 interface ActualTransaction {
@@ -227,19 +228,16 @@ async function runActualBudget(
   await initializeActualBudget(auth);
 
   try {
-    let loadedBudgetId: string | undefined;
+    const session = new BudgetSession((budgetId) =>
+      auth.encryptionPassword
+        ? downloadBudget(budgetId, { password: auth.encryptionPassword })
+        : downloadBudget(budgetId),
+    );
 
     for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
       try {
         const budgetId = context.getNodeParameter("budgetId", itemIndex) as string;
-        if (budgetId !== loadedBudgetId) {
-          if (auth.encryptionPassword) {
-            await downloadBudget(budgetId, { password: auth.encryptionPassword });
-          } else {
-            await downloadBudget(budgetId);
-          }
-          loadedBudgetId = budgetId;
-        }
+        await session.use(budgetId, itemIndex);
 
         let elementData;
         switch (action) {
@@ -278,7 +276,13 @@ async function runActualBudget(
       }
     }
 
-    return [context.helpers.returnJsonArray(returnData)];
+    const output = context.helpers.returnJsonArray(returnData);
+    const syncError = await session.finish(context, continueOnFail);
+    if (syncError) {
+      output.push(syncError);
+    }
+
+    return [output];
   } finally {
     await shutdown();
   }
