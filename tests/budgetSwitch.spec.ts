@@ -71,4 +71,23 @@ describe("switching budgets within one execution", () => {
     expect(JSON.stringify(result)).toContain("sync failed");
     expect(calls).toEqual(["download a", "operation", "sync", "download b", "operation"]);
   });
+
+  it.each(["c", "a"])(
+    "recovers after a failed download, continuing with budget %s",
+    async (next) => {
+      vi.mocked(actualApi.downloadBudget).mockImplementation(async (id) => {
+        calls.push(`download ${id}`);
+        if (id === "bad") throw new Error("not found");
+      });
+      await run(["a", "bad", next], true);
+      expect(calls).toEqual([
+        "download a",
+        "operation",
+        "sync",
+        "download bad",
+        `download ${next}`,
+        "operation",
+      ]);
+    },
+  );
 });

@@ -205,6 +205,8 @@ export async function runActualBudget(
           if (loadedBudgetId !== undefined) {
             await sync();
           }
+          // The download closes the loaded budget even when it then fails.
+          loadedBudgetId = undefined;
           await downloadBudgetWithAuth(auth, budgetId);
           loadedBudgetId = budgetId;
         }
