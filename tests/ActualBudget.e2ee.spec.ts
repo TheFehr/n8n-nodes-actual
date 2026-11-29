@@ -16,6 +16,7 @@ vi.mock("@actual-app/api", () => ({
   getTransactions: vi.fn().mockResolvedValue([]),
   getAccounts: vi.fn().mockResolvedValue([{ id: "acc-1", name: "Checking" }]),
   shutdown: vi.fn().mockResolvedValue(undefined),
+  sync: vi.fn(),
 }));
 
 import * as actualApi from "@actual-app/api";

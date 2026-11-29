@@ -5,6 +5,7 @@ vi.mock("@actual-app/api", () => ({
   init: vi.fn().mockResolvedValue(undefined),
   downloadBudget: vi.fn().mockResolvedValue(undefined),
   shutdown: vi.fn().mockResolvedValue(undefined),
+  sync: vi.fn(),
   getAccounts: vi.fn().mockResolvedValue([
     { id: "acc-1", name: "Checking" },
     { id: "acc-2", name: "Savings" },

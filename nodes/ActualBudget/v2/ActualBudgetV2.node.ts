@@ -10,8 +10,9 @@ import {
   NodeOperationError,
 } from "n8n-workflow";
 
-import { init, shutdown, sync } from "@actual-app/api";
+import { init, shutdown } from "@actual-app/api";
 
+import { BudgetSession } from "../budgetSession";
 import { runExclusive } from "../executionQueue";
 
 import { ActualLib, Credentials, downloadBudgetWithAuth } from "./GenericFunctions";
@@ -195,21 +196,11 @@ export async function runActualBudget(
   const actual = await initializeActualBudget(auth);
 
   try {
-    let loadedBudgetId: string | undefined;
+    const session = new BudgetSession((budgetId) => downloadBudgetWithAuth(auth, budgetId));
 
     for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
       try {
-        const budgetId = resolveBudgetId(itemIndex, auth);
-        if (budgetId !== loadedBudgetId) {
-          // Actual syncs writes after a delay, and loading another budget cancels it.
-          if (loadedBudgetId !== undefined) {
-            await sync();
-          }
-          // The download closes the loaded budget even when it then fails.
-          loadedBudgetId = undefined;
-          await downloadBudgetWithAuth(auth, budgetId);
-          loadedBudgetId = budgetId;
-        }
+        await session.use(resolveBudgetId(itemIndex, auth), itemIndex);
 
         const elementData = await dispatch(context, actual, itemIndex, resource, operation);
         if (Array.isArray(elementData)) {
@@ -236,7 +227,13 @@ export async function runActualBudget(
       }
     }
 
-    return [context.helpers.returnJsonArray(returnData)];
+    const output = context.helpers.returnJsonArray(returnData);
+    const syncError = await session.finish(context, continueOnFail);
+    if (syncError) {
+      output.push(syncError);
+    }
+
+    return [output];
   } finally {
     await shutdown();
   }
