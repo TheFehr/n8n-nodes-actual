@@ -279,6 +279,11 @@ export ACTUAL_TEST_E2EE_BUDGET_ID="$E2EE_BUDGET_ID"
 export ACTUAL_TEST_E2EE_ACCOUNT_ID="$E2EE_ACCOUNT_ID"
 export ACTUAL_TEST_E2E_PASS
 
+# The server allows 500 requests a minute and counts them in memory. Restart it so the
+# integration tests start with the full allowance.
+docker compose -f docker-compose.test.yml restart actual
+wait_for_service "actual" "$ACTUAL_TEST_URL/account/needs-bootstrap"
+
 set +e
 npm run test:run
 TEST_EXIT=$?

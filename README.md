@@ -23,6 +23,7 @@ Follow the [installation guide](https://docs.n8n.io/integrations/community-nodes
 - **Get Transactions** — fetch transactions from an account within a date range
 - **Import Transactions** — import a list of transactions into an account
 - **Set Budget Amount** — set the budgeted amount for a category in a given month
+- **Category: Get Templates / Set Templates** — read or replace a category's budget templates. Set Templates hands the category over to Actual's template editor, so `#template` lines in its note are ignored afterwards
 
 
 ## Credentials

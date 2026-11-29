@@ -4,6 +4,9 @@ import { init, downloadBudget, shutdown } from "@actual-app/api";
 
 import { runExclusive } from "../executionQueue";
 
+/** The library handle `init()` resolves to; its `send` reaches handlers the public API lacks. */
+export type ActualLib = Awaited<ReturnType<typeof init>>;
+
 export interface Credentials {
   url: string;
   password: string;
