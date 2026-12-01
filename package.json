@@ -36,7 +36,7 @@
     "prepublishOnly": "n8n-node prerelease"
   },
   "devDependencies": {
-    "@actual-app/api": "26.11.0",
+    "@actual-app/api": "26.12.0",
     "@n8n/node-cli": "*",
     "@types/node": "^25.5.2",
     "detect-libc": "^2.1.2",
