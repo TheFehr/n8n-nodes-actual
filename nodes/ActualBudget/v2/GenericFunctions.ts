@@ -90,11 +90,17 @@ export function resourceLocatorField(options: {
   };
 }
 
-/** The `init()` config for the credential's authentication method. */
+/**
+ * The `init()` config for the credential's authentication method. An empty secret is rejected
+ * here because `init()` silently skips signing in when given one and still resolves.
+ */
 export function actualInitConfig(auth: Credentials) {
-  return auth.authMethod === "apiKey"
-    ? { serverURL: auth.url, sessionToken: auth.apiKey ?? "" }
-    : { serverURL: auth.url, password: auth.password ?? "" };
+  if (auth.authMethod === "apiKey") {
+    if (!auth.apiKey?.trim()) throw new Error("The API key is empty. Set it on the credential.");
+    return { serverURL: auth.url, sessionToken: auth.apiKey };
+  }
+  if (!auth.password) throw new Error("The password is empty. Set it on the credential.");
+  return { serverURL: auth.url, password: auth.password };
 }
 
 async function initializeActualBudget(auth: Credentials): Promise<void> {

@@ -49,6 +49,8 @@ const checks = [
   { name: "legacy credential without authMethod", data: { password }, expect: "OK" },
   { name: "api key", data: { authMethod: "apiKey", apiKey }, expect: "OK" },
   { name: "wrong password", data: { authMethod: "password", password: "nope" }, expect: "Error" },
+  { name: "empty api key", data: { authMethod: "apiKey", apiKey: "" }, expect: "Error" },
+  { name: "empty password", data: { authMethod: "password", password: "" }, expect: "Error" },
   {
     name: "wrong api key",
     data: { authMethod: "apiKey", apiKey: "actual_" + "A".repeat(43) },
