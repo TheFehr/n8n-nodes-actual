@@ -108,9 +108,28 @@ E2EE_BUDGET_ID=$(echo "$E2EE_OUTPUT" | python3 -c "import json,sys; print(json.l
 E2EE_ACCOUNT_ID=$(echo "$E2EE_OUTPUT" | python3 -c "import json,sys; print(json.load(sys.stdin)['accountId'])")
 echo "✓ Encrypted Budget ID: $E2EE_BUDGET_ID"
 
+# Create an API key scoped to the unencrypted budget (needs the server's file ID, not the sync ID)
+echo "Creating API key..."
+SESSION_TOKEN=$(curl -sf -X POST "$ACTUAL_TEST_URL/account/login" \
+    -H "Content-Type: application/json" \
+    -d "{\"loginMethod\":\"password\",\"password\":\"$ACTUAL_TEST_PASS\"}" \
+    | python3 -c "import json,sys; print(json.load(sys.stdin)['data']['token'])")
+FILE_ID=$(curl -sf "$ACTUAL_TEST_URL/sync/list-user-files" -H "X-ACTUAL-TOKEN: $SESSION_TOKEN" \
+    | python3 -c "import json,sys; print(next(f['fileId'] for f in json.load(sys.stdin)['data'] if f['groupId'] == '$BUDGET_ID'))")
+ACTUAL_TEST_API_KEY=$(curl -sf -X POST "$ACTUAL_TEST_URL/api-keys" \
+    -H "X-ACTUAL-TOKEN: $SESSION_TOKEN" -H "Content-Type: application/json" \
+    -d "{\"name\":\"e2e\",\"fileIds\":[\"$FILE_ID\"]}" \
+    | python3 -c "import json,sys; print(json.load(sys.stdin)['data']['key'])")
+echo "✓ API key created"
+
+# Trigger n8n's credential Test (what the UI button calls) for password and API key
+echo "Testing credentials through n8n..."
+ACTUAL_TEST_API_KEY="$ACTUAL_TEST_API_KEY" ACTUAL_TEST_PASS="$ACTUAL_TEST_PASS" \
+    node scripts/verify-credential-tests.mjs
+
 # Generate workflow JSON with the real budget + account IDs
 echo "Generating integration workflow..."
-python3 - "$BUDGET_ID" "$ACCOUNT_ID" "$E2EE_BUDGET_ID" "$E2EE_ACCOUNT_ID" "$ACTUAL_TEST_E2E_PASS" << 'PYEOF'
+python3 - "$BUDGET_ID" "$ACCOUNT_ID" "$E2EE_BUDGET_ID" "$E2EE_ACCOUNT_ID" "$ACTUAL_TEST_E2E_PASS" "$ACTUAL_TEST_API_KEY" << 'PYEOF'
 import json, sys
 
 budget_id = sys.argv[1]
@@ -118,6 +137,7 @@ account_id = sys.argv[2]
 e2ee_budget_id = sys.argv[3]
 e2ee_account_id = sys.argv[4]
 e2ee_password = sys.argv[5]
+api_key = sys.argv[6]
 
 workflow = {
     "id": "1",
@@ -173,6 +193,27 @@ workflow = {
                     "id": "actual-cred-v3-encrypted-id"
                 }
             }
+        },
+        {
+            # Node version 3 signed in with an API key instead of the server password.
+            "parameters": {
+                "resource": "transaction",
+                "operation": "importTransactions",
+                "accountId": account_id,
+                "transactions": json.dumps([
+                    {"date": "2024-06-04", "amount": -777, "notes": "E2E test V3 api key"}
+                ])
+            },
+            "id": "4",
+            "name": "ActualBudget V3 API Key Import",
+            "type": "n8n-nodes-actual.actualBudget",
+            "typeVersion": 3,
+            "position": [700, 100],
+            "credentials": {
+                "actualBudgetApi": {
+                    "id": "actual-cred-v3-apikey-id"
+                }
+            }
         }
     ],
     "connections": {
@@ -181,6 +222,9 @@ workflow = {
         },
         "ActualBudget Import": {
             "main": [[{"node": "ActualBudget V3 Encrypted Import", "type": "main", "index": 0}]]
+        },
+        "ActualBudget V3 Encrypted Import": {
+            "main": [[{"node": "ActualBudget V3 API Key Import", "type": "main", "index": 0}]]
         }
     },
     "settings": {"executionOrder": "v1"},
@@ -199,6 +243,16 @@ credentials = [{
         "password": "test-password",
         "budgetId": e2ee_budget_id,
         "encryptionPassword": e2ee_password
+    }
+}, {
+    "id": "actual-cred-v3-apikey-id",
+    "name": "Actual Budget Integration Test (V3, API key)",
+    "type": "actualBudgetApi",
+    "data": {
+        "url": "http://actual:5006",
+        "authMethod": "apiKey",
+        "apiKey": api_key,
+        "budgetId": budget_id
     }
 }]
 with open("tests/workflows/integration_credentials_v3.json", "w") as f:
@@ -244,10 +298,10 @@ VERIFY_RESULT=$(ACTUAL_TEST_URL="$ACTUAL_TEST_URL" ACTUAL_TEST_PASS="$ACTUAL_TES
     node scripts/verify-actual-transactions.mjs | tail -1)
 
 TXN_COUNT=$(echo "$VERIFY_RESULT" | python3 -c "import json,sys; print(json.load(sys.stdin)['count'])")
-if [ "$TXN_COUNT" -ge 2 ]; then
+if [ "$TXN_COUNT" -ge 3 ]; then
     echo "✅ Found $TXN_COUNT E2E test transactions in Actual Budget"
 else
-    echo "❌ Expected at least 2 E2E test transactions, found $TXN_COUNT"
+    echo "❌ Expected at least 3 E2E test transactions, found $TXN_COUNT"
     echo "   Details: $VERIFY_RESULT"
     exit 1
 fi

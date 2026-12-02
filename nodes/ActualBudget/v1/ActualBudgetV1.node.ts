@@ -22,6 +22,7 @@ import {
 
 import { BudgetSession } from "../budgetSession";
 import { runExclusive } from "../executionQueue";
+import { actualInitConfig } from "../v2/GenericFunctions";
 
 interface ActualTransaction {
   date: string;
@@ -37,7 +38,9 @@ interface ActualTransaction {
 
 interface Credentials {
   url: string;
-  password: string;
+  authMethod?: string;
+  password?: string;
+  apiKey?: string;
   encryptionPassword?: string;
 }
 
@@ -337,10 +340,7 @@ async function handleSetBudgetAmount(
 }
 
 async function initializeActualBudget(auth: Credentials): Promise<void> {
-  await init({
-    serverURL: auth.url,
-    password: auth.password,
-  });
+  await init(actualInitConfig(auth));
 }
 
 async function handleBudgetImport(

@@ -1,5 +1,7 @@
-import { IconFile, ICredentialTestRequest, ICredentialType, INodeProperties } from "n8n-workflow";
+import { IconFile, ICredentialType, INodeProperties } from "n8n-workflow";
 
+// Tested by the node (V3 `testedBy`), which the lint rule cannot see through the versioned wrapper.
+// eslint-disable-next-line @n8n/community-nodes/credential-test-required
 export class ActualBudgetApi implements ICredentialType {
   name = "actualBudgetApi";
   displayName = "Actual Budget API";
@@ -13,6 +15,18 @@ export class ActualBudgetApi implements ICredentialType {
       required: true,
     },
     {
+      displayName: "Authentication",
+      name: "authMethod",
+      type: "options",
+      options: [
+        { name: "Password", value: "password" },
+        { name: "API Key", value: "apiKey" },
+      ],
+      default: "password",
+      description:
+        "Credentials saved before this option existed use the server password. API keys are created in Actual under Settings.",
+    },
+    {
       displayName: "Password",
       name: "password",
       type: "string",
@@ -20,7 +34,17 @@ export class ActualBudgetApi implements ICredentialType {
         password: true,
       },
       default: "",
-      required: true,
+      displayOptions: { show: { authMethod: ["password"] } },
+    },
+    {
+      displayName: "API Key",
+      name: "apiKey",
+      type: "string",
+      typeOptions: {
+        password: true,
+      },
+      default: "",
+      displayOptions: { show: { authMethod: ["apiKey"] } },
     },
     {
       displayName: "Budget ID",
@@ -43,18 +67,6 @@ export class ActualBudgetApi implements ICredentialType {
         'Only needed if your budget uses end-to-end encryption (the "File is encrypted. Please provide a password" error). This is the encryption password set for the budget, not the server password. Leave empty for unencrypted budgets. Belongs to the budget of this credential. Older node versions apply it to whichever budget the node names.',
     },
   ];
-
-  test: ICredentialTestRequest = {
-    request: {
-      baseURL: "={{$credentials?.url}}",
-      url: "=/account/login",
-      method: "POST",
-      body: {
-        loginMethod: "password",
-        password: "={{$credentials?.password}}",
-      },
-    },
-  };
 
   icon = "file:../nodes/ActualBudget/actualbudget.svg" as IconFile;
 }

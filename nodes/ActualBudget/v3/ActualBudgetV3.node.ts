@@ -1,4 +1,6 @@
 import {
+  ICredentialsDecrypted,
+  ICredentialTestFunctions,
   IExecuteFunctions,
   INodeExecutionData,
   INodeType,
@@ -7,7 +9,7 @@ import {
 
 import { runExclusive } from "../executionQueue";
 import { ActualBudgetV2, runActualBudget } from "../v2/ActualBudgetV2.node";
-import { Credentials, requireCredentialBudgetId } from "../v2/GenericFunctions";
+import { Credentials, requireCredentialBudgetId, testActualCredentials } from "../v2/GenericFunctions";
 import { listSearchV3 } from "../v2/methods/listSearch";
 
 /**
@@ -30,11 +32,18 @@ export class ActualBudgetV3 implements INodeType {
     subtitle: '={{$parameter["operation"] + " " + $parameter["resource"]}}',
     usableAsTool: undefined,
     version: 3,
+    // Function-based test: a declarative one cannot switch between password and API key.
+    credentials: [{ name: "actualBudgetApi", required: true, testedBy: "actualBudgetApiTest" }],
     properties: v2Description.properties.filter((property) => property.name !== "budgetId"),
   };
 
   methods = {
     listSearch: listSearchV3,
+    credentialTest: {
+      async actualBudgetApiTest(this: ICredentialTestFunctions, credential: ICredentialsDecrypted) {
+        return testActualCredentials(credential.data as unknown as Credentials);
+      },
+    },
   };
 
   async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {

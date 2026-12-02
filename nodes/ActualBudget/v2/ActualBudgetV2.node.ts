@@ -15,7 +15,7 @@ import { init, shutdown } from "@actual-app/api";
 import { BudgetSession } from "../budgetSession";
 import { runExclusive } from "../executionQueue";
 
-import { ActualLib, Credentials, downloadBudgetWithAuth } from "./GenericFunctions";
+import { ActualLib, Credentials, actualInitConfig, downloadBudgetWithAuth } from "./GenericFunctions";
 
 import { accountOperation, accountFields, executeAccount } from "./actions/account";
 import { budgetOperation, budgetFields, executeBudget } from "./actions/budget";
@@ -275,8 +275,5 @@ async function dispatch(
 }
 
 async function initializeActualBudget(auth: Credentials): Promise<ActualLib> {
-  return init({
-    serverURL: auth.url,
-    password: auth.password,
-  });
+  return init(actualInitConfig(auth));
 }
