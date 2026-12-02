@@ -27,7 +27,9 @@ Follow the [installation guide](https://docs.n8n.io/integrations/community-nodes
 
 
 ## Credentials
-The URL and the password of your actual server, plus:
+The URL of your Actual server and how to sign in, plus:
+
+- **Authentication**: **Password** (the server password) or **API Key**. Create an API key in Actual (needs Actual 26.12 or later). A key only works for the budgets you picked when creating it, so the **Budget ID** below must be one of them. Credentials saved before this option existed keep using the password.
 
 - **Budget ID**: the budget this credential works with. Used by node version 3 (the default for new nodes), which has no Budget ID field of its own, so create **one credential per budget**.
 - **End-to-End Encryption Password**: only if that budget uses end-to-end encryption. This is the password you set for the budget, not the server password. Without it, Actual reports `File <name> is encrypted. Please provide a password`. Leave it empty for unencrypted budgets.

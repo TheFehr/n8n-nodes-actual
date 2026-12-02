@@ -9,7 +9,10 @@ export type ActualLib = Awaited<ReturnType<typeof init>>;
 
 export interface Credentials {
   url: string;
-  password: string;
+  /** "apiKey" signs in with the API key; anything else (including unset, for older credentials) uses the password. */
+  authMethod?: string;
+  password?: string;
+  apiKey?: string;
   /** The budget this credential works with (node version 3+; older versions use a node parameter). */
   budgetId?: string;
   /** Optional end-to-end encryption password for the budget file (not the server password). */
@@ -87,11 +90,21 @@ export function resourceLocatorField(options: {
   };
 }
 
+/**
+ * The `init()` config for the credential's authentication method. An empty secret is rejected
+ * here because `init()` silently skips signing in when given one and still resolves.
+ */
+export function actualInitConfig(auth: Credentials) {
+  if (auth.authMethod === "apiKey") {
+    if (!auth.apiKey?.trim()) throw new Error("The API key is empty. Set it on the credential.");
+    return { serverURL: auth.url, sessionToken: auth.apiKey };
+  }
+  if (!auth.password) throw new Error("The password is empty. Set it on the credential.");
+  return { serverURL: auth.url, password: auth.password };
+}
+
 async function initializeActualBudget(auth: Credentials): Promise<void> {
-  await init({
-    serverURL: auth.url,
-    password: auth.password,
-  });
+  await init(actualInitConfig(auth));
 }
 
 /**
@@ -113,4 +126,22 @@ export async function withBudgetSession<T>(
       await shutdown();
     }
   });
+}
+
+/**
+ * Credential test shared by the node: signs in exactly the way an execution does, so the
+ * Password and API Key methods are both verified against the real server.
+ */
+export async function testActualCredentials(
+  auth: Credentials,
+): Promise<{ status: "OK" | "Error"; message: string }> {
+  try {
+    await runExclusive(async () => {
+      await initializeActualBudget(auth);
+      await shutdown();
+    });
+    return { status: "OK", message: "Authentication successful" };
+  } catch (error) {
+    return { status: "Error", message: error instanceof Error ? error.message : String(error) };
+  }
 }
