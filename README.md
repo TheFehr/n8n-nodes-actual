@@ -41,7 +41,7 @@ Existing workflows keep working: nodes saved with version 1 or 2 still take the 
 ## Compatibility
 
 <!-- n8n-node-tooling:compatibility -->
-Last tested with n8n 2.50.6 and Actual 26.12.0.
+Last tested with n8n 2.50.7 and Actual 26.12.0.
 <!-- /n8n-node-tooling:compatibility -->
 
 ## Versioning
