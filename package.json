@@ -1,6 +1,6 @@
 {
   "name": "n8n-nodes-actual",
-  "version": "26.12.2",
+  "version": "26.12.3",
   "description": "Interact with your Actual Budget instance",
   "keywords": [
     "n8n-community-node-package"
