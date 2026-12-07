@@ -356,6 +356,60 @@ describe.skipIf(!runIntegration)("ActualBudget Integration", () => {
     expect(version[0][0].json).toBeDefined();
   }, 30000);
 
+  it("should split an existing transaction, and replace the lines of a split", async () => {
+    const date = "2024-04-01";
+    const imported = { date, amount: -1000, imported_id: `split-${Date.now()}` };
+    const importResult = await runNode({
+      operation: "importTransactions",
+      resource: "transaction",
+      accountId,
+      transactions: JSON.stringify([imported]),
+    });
+    const id = (importResult[0][0].json.added as string[])[0];
+
+    async function split(lines: object[]) {
+      await runNode({
+        operation: "updateTransaction",
+        resource: "transaction",
+        transactionId: id,
+        updateFields: { subtransactions: JSON.stringify(lines) },
+      });
+      const result = await runNode({
+        operation: "getTransactions",
+        resource: "transaction",
+        accountId,
+        startDate: date,
+        endDate: date,
+      });
+      return result[0]
+        .map((item) => item.json)
+        .find((transaction) => transaction.id === id) as IDataObject;
+    }
+
+    const first = await split([
+      { amount: -700, category: categoryId, notes: "first" },
+      { amount: -300, notes: "second" },
+    ]);
+    expect(first).toMatchObject({ is_parent: true, category: null, amount: -1000 });
+    expect(first.imported_id).toBe(imported.imported_id);
+    expect(first.subtransactions).toMatchObject([
+      { amount: -700, category: categoryId, notes: "first" },
+      { amount: -300, category: null, notes: "second" },
+    ]);
+
+    const second = await split([
+      { amount: -100, notes: "a" },
+      { amount: -200, notes: "b" },
+      { amount: -700, category: categoryId, notes: "c" },
+    ]);
+    expect(second.error).toBeNull();
+    expect(second.subtransactions).toMatchObject([
+      { amount: -100, notes: "a" },
+      { amount: -200, notes: "b" },
+      { amount: -700, category: categoryId, notes: "c" },
+    ]);
+  }, 30000);
+
   it("should create, list, update, and delete a rule via the node", async () => {
     const rule = {
       stage: null,
