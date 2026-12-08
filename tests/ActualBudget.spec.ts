@@ -628,6 +628,30 @@ describe("ActualBudget", () => {
       });
     });
 
+    it("should keep the IDs of existing lines", async () => {
+      mockSplit({ subtransactions: [{ id: "line-1", amount: -1000 }] }, [{ amount: -1000 }]);
+      vi.mocked(actualApi.aqlQuery).mockResolvedValueOnce({ data: [{ id: "line-1" }] } as never);
+
+      await node.execute.call(executeFunctions);
+
+      expect(actualApi.updateTransaction).toHaveBeenCalledWith("tx-001", {
+        category: null,
+        subtransactions: [{ id: "line-1", amount: -1000, sort_order: -1 }],
+      });
+    });
+
+    it.each([
+      ["a repeated line ID", ["line-1", "line-1"]],
+      ["a foreign line ID", ["line-1", "other"]],
+    ])("should reject %s", async (_case, ids) => {
+      const subtransactions = lines.map((line, index) => ({ ...line, id: ids[index] }));
+      mockSplit({ subtransactions }, [{ amount: -1000 }]);
+      vi.mocked(actualApi.aqlQuery).mockResolvedValueOnce({ data: [{ id: "line-1" }] } as never);
+
+      await expect(node.execute.call(executeFunctions)).rejects.toThrow("repeated or not a line");
+      expect(actualApi.updateTransaction).not.toHaveBeenCalled();
+    });
+
     it.each([
       ["invalid JSON", { subtransactions: "[" }, [], "invalid JSON"],
       ["not an array", { subtransactions: "{}" }, [], "non-empty JSON array"],

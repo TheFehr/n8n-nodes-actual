@@ -408,6 +408,22 @@ describe.skipIf(!runIntegration)("ActualBudget Integration", () => {
       { amount: -200, notes: "b" },
       { amount: -700, category: categoryId, notes: "c" },
     ]);
+
+    // Lines as read from the budget can be edited and written back
+    const [a, b, c] = second.subtransactions as IDataObject[];
+    const third = await split([
+      c,
+      { ...a, amount: -50, notes: "edited" },
+      b,
+      { amount: -50, notes: "new" },
+    ]);
+    expect(third.error).toBeNull();
+    expect(third.subtransactions).toMatchObject([
+      { id: c.id, amount: -700, category: categoryId, notes: "c" },
+      { id: a.id, amount: -50, notes: "edited" },
+      { id: b.id, amount: -200, notes: "b" },
+      { amount: -50, notes: "new" },
+    ]);
   }, 30000);
 
   it("should create, list, update, and delete a rule via the node", async () => {

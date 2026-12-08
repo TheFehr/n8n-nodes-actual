@@ -395,11 +395,30 @@ async function buildSplitChanges(
     );
   }
 
+  // A line keeps its ID only if it already belongs to this split: the library writes lines by
+  // ID, so a repeated one loses a line and a foreign one overwrites another transaction
+  const ids = lines.filter((line) => "id" in line).map((line) => line.id);
+  if (ids.length > 0) {
+    const childQuery = q("transactions")
+      .filter({ parent_id: id })
+      .select("id")
+      .options({ splits: "all" });
+    const children = (await aqlQuery(childQuery)) as { data: IDataObject[] };
+    const unused = new Set(children.data.map((child) => child.id));
+    for (const lineId of ids) {
+      if (!unused.delete(lineId)) {
+        throw fail(
+          `Subtransaction ID "${lineId}" is repeated or not a line of transaction "${id}": remove "id" to add a new line`,
+        );
+      }
+    }
+  }
+
   return {
     ...fields,
     category: null,
-    // Without an explicit order, lines replacing an existing split would all share one
-    subtransactions: lines.map((line, index) => ({ sort_order: -(index + 1), ...line })),
+    // The array order is the line order
+    subtransactions: lines.map((line, index) => ({ ...line, sort_order: -(index + 1) })),
   };
 }
 
