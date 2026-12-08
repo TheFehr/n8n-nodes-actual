@@ -24,6 +24,9 @@ export interface ActualTransaction {
   imported_id?: string;
 }
 
+// Anything else on a line is dropped: internal flags such as "tombstone" would reach the database
+const SPLIT_LINE_FIELDS = ["amount", "category", "id", "notes", "payee"];
+
 export const transactionOperation: INodeProperties = {
   displayName: "Operation",
   name: "operation",
@@ -418,7 +421,12 @@ async function buildSplitChanges(
     ...fields,
     category: null,
     // The array order is the line order
-    subtransactions: lines.map((line, index) => ({ ...line, sort_order: -(index + 1) })),
+    subtransactions: lines.map((line, index) => ({
+      ...Object.fromEntries(
+        Object.entries(line).filter(([key]) => SPLIT_LINE_FIELDS.includes(key)),
+      ),
+      sort_order: -(index + 1),
+    })),
   };
 }
 

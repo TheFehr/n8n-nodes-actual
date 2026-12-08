@@ -628,6 +628,20 @@ describe("ActualBudget", () => {
       });
     });
 
+    it("should drop line fields other than the editable ones", async () => {
+      const line = { amount: -1000, category: "cat-1", notes: "n", payee: "payee-1" };
+      mockSplit({ subtransactions: [{ ...line, tombstone: true, is_parent: true }] }, [
+        { amount: -1000 },
+      ]);
+
+      await node.execute.call(executeFunctions);
+
+      expect(actualApi.updateTransaction).toHaveBeenCalledWith("tx-001", {
+        category: null,
+        subtransactions: [{ ...line, sort_order: -1 }],
+      });
+    });
+
     it("should keep the IDs of existing lines", async () => {
       mockSplit({ subtransactions: [{ id: "line-1", amount: -1000 }] }, [{ amount: -1000 }]);
       vi.mocked(actualApi.aqlQuery).mockResolvedValueOnce({ data: [{ id: "line-1" }] } as never);
