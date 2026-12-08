@@ -594,6 +594,99 @@ describe("ActualBudget", () => {
 
       expect(actualApi.updateTransaction).toHaveBeenCalledWith("tx-001", { notes: "Updated" });
     });
+
+    function mockSplit(updateFields: Record<string, unknown>, existing: object[]) {
+      const query = { filter: () => query, select: () => query, options: () => query };
+      vi.mocked(actualApi.q).mockReturnValue(query as never);
+      // Unconsumed "once" values would leak into later tests; the default mock finds nothing
+      if (existing.length > 0) {
+        vi.mocked(actualApi.aqlQuery).mockResolvedValueOnce({ data: existing } as never);
+      }
+      executeFunctions.getNodeParameter.mockImplementation((name: string) => {
+        if (name === "operation") return "updateTransaction";
+        if (name === "resource") return "transaction";
+        if (name === "budgetId") return "test-budget-id";
+        if (name === "transactionId") return "tx-001";
+        if (name === "updateFields") return updateFields;
+        return undefined;
+      });
+    }
+
+    const lines = [{ amount: -700 }, { amount: -300 }];
+
+    it("should split a transaction into ordered lines and clear its category", async () => {
+      mockSplit({ subtransactions: JSON.stringify(lines) }, [{ id: "tx-001", amount: -1000 }]);
+
+      await node.execute.call(executeFunctions);
+
+      expect(actualApi.updateTransaction).toHaveBeenCalledWith("tx-001", {
+        category: null,
+        subtransactions: [
+          { amount: -700, sort_order: -1 },
+          { amount: -300, sort_order: -2 },
+        ],
+      });
+    });
+
+    it("should drop line fields other than the editable ones", async () => {
+      const line = { amount: -1000, category: "cat-1", notes: "n", payee: "payee-1" };
+      mockSplit({ subtransactions: [{ ...line, tombstone: true, is_parent: true }] }, [
+        { amount: -1000 },
+      ]);
+
+      await node.execute.call(executeFunctions);
+
+      expect(actualApi.updateTransaction).toHaveBeenCalledWith("tx-001", {
+        category: null,
+        subtransactions: [{ ...line, sort_order: -1 }],
+      });
+    });
+
+    it("should keep the IDs of existing lines", async () => {
+      mockSplit({ subtransactions: [{ id: "line-1", amount: -1000 }] }, [{ amount: -1000 }]);
+      vi.mocked(actualApi.aqlQuery).mockResolvedValueOnce({ data: [{ id: "line-1" }] } as never);
+
+      await node.execute.call(executeFunctions);
+
+      expect(actualApi.updateTransaction).toHaveBeenCalledWith("tx-001", {
+        category: null,
+        subtransactions: [{ id: "line-1", amount: -1000, sort_order: -1 }],
+      });
+    });
+
+    it.each([
+      ["a repeated line ID", ["line-1", "line-1"]],
+      ["a foreign line ID", ["line-1", "other"]],
+    ])("should reject %s", async (_case, ids) => {
+      const subtransactions = lines.map((line, index) => ({ ...line, id: ids[index] }));
+      mockSplit({ subtransactions }, [{ amount: -1000 }]);
+      vi.mocked(actualApi.aqlQuery).mockResolvedValueOnce({ data: [{ id: "line-1" }] } as never);
+
+      await expect(node.execute.call(executeFunctions)).rejects.toThrow("repeated or not a line");
+      expect(actualApi.updateTransaction).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["invalid JSON", { subtransactions: "[" }, [], "invalid JSON"],
+      ["not an array", { subtransactions: "{}" }, [], "non-empty JSON array"],
+      ["no lines", { subtransactions: "[]" }, [], "non-empty JSON array"],
+      ["a line without amount", { subtransactions: "[{}]" }, [], "integer"],
+      ["a category", { subtransactions: lines, category: "cat-1" }, [], "on each line"],
+      ["an unknown ID", { subtransactions: lines }, [], "not found"],
+      ["a split line", { subtransactions: lines }, [{ is_child: true }], "update its parent"],
+      ["a wrong total", { subtransactions: lines }, [{ amount: -999 }], "add up to -1000"],
+      [
+        "a total not matching the new amount",
+        { subtransactions: lines, amount: -2000 },
+        [{ amount: -1000 }],
+        "amount is -2000",
+      ],
+    ])("should reject %s", async (_case, updateFields, existing, message) => {
+      mockSplit(updateFields, existing);
+
+      await expect(node.execute.call(executeFunctions)).rejects.toThrow(message);
+      expect(actualApi.updateTransaction).not.toHaveBeenCalled();
+    });
   });
 
   describe("deleteTransaction operation", () => {

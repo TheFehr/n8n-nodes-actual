@@ -2,9 +2,11 @@ import { IDataObject, IExecuteFunctions, INodeProperties, NodeOperationError } f
 
 import {
   addTransactions,
+  aqlQuery,
   deleteTransaction,
   getTransactions,
   importTransactions,
+  q,
   updateTransaction,
 } from "@actual-app/api";
 
@@ -21,6 +23,9 @@ export interface ActualTransaction {
   cleared?: boolean;
   imported_id?: string;
 }
+
+// Anything else on a line is dropped: internal flags such as "tombstone" would reach the database
+const SPLIT_LINE_FIELDS = ["amount", "category", "id", "notes", "payee"];
 
 export const transactionOperation: INodeProperties = {
   displayName: "Operation",
@@ -209,6 +214,14 @@ export const transactionFields: INodeProperties[] = [
         type: "string",
         default: "",
       },
+      {
+        displayName: "Subtransactions",
+        name: "subtransactions",
+        type: "json",
+        default: "[]",
+        description:
+          'Split the transaction into these lines, replacing any existing ones, e.g. [{"amount": -1000, "category": "CATEGORY_ID", "notes": "Groceries"}]. The amounts must add up to the transaction amount.',
+      },
     ],
   },
 ];
@@ -331,8 +344,96 @@ async function handleUpdateTransaction(
 ): Promise<IDataObject> {
   const id = context.getNodeParameter("transactionId", itemIndex) as string;
   const fields = context.getNodeParameter("updateFields", itemIndex) as IDataObject;
-  const result = await updateTransaction(id, fields);
+  const changes =
+    fields.subtransactions === undefined
+      ? fields
+      : await buildSplitChanges(context, itemIndex, id, fields);
+  const result = await updateTransaction(id, changes);
   return { success: true, id, result } as unknown as IDataObject;
+}
+
+async function buildSplitChanges(
+  context: IExecuteFunctions,
+  itemIndex: number,
+  id: string,
+  fields: IDataObject,
+): Promise<IDataObject> {
+  const fail = (message: string) =>
+    new NodeOperationError(context.getNode(), message, { itemIndex });
+
+  let lines: unknown = fields.subtransactions;
+  if (typeof lines === "string") {
+    try {
+      lines = JSON.parse(lines);
+    } catch {
+      throw fail("Subtransactions field contains invalid JSON");
+    }
+  }
+  if (!Array.isArray(lines) || lines.length === 0) {
+    throw fail('"subtransactions" must be a non-empty JSON array');
+  }
+  if (!lines.every(isSplitLine)) {
+    throw fail('Each subtransaction must be an object with an integer "amount"');
+  }
+  if (fields.category) {
+    throw fail('A split transaction has no category of its own: set "category" on each line');
+  }
+
+  // "all" also returns split parents, which the default query leaves out
+  const query = q("transactions").filter({ id }).select("*").options({ splits: "all" });
+  const { data } = (await aqlQuery(query)) as { data: IDataObject[] };
+  const existing = data[0];
+  if (!existing) {
+    throw fail(`Transaction "${id}" not found`);
+  }
+  if (existing.is_child) {
+    throw fail(`Transaction "${id}" is a line of a split: update its parent transaction instead`);
+  }
+
+  const amount = (fields.amount ?? existing.amount) as number;
+  const total = lines.reduce((sum, line) => sum + line.amount, 0);
+  if (total !== amount) {
+    throw fail(
+      `Subtransaction amounts add up to ${total}, but the transaction amount is ${amount}`,
+    );
+  }
+
+  // A line keeps its ID only if it already belongs to this split: the library writes lines by
+  // ID, so a repeated one loses a line and a foreign one overwrites another transaction
+  const ids = lines.filter((line) => "id" in line).map((line) => line.id);
+  if (ids.length > 0) {
+    const childQuery = q("transactions")
+      .filter({ parent_id: id })
+      .select("id")
+      .options({ splits: "all" });
+    const children = (await aqlQuery(childQuery)) as { data: IDataObject[] };
+    const unused = new Set(children.data.map((child) => child.id));
+    for (const lineId of ids) {
+      if (!unused.delete(lineId)) {
+        throw fail(
+          `Subtransaction ID "${lineId}" is repeated or not a line of transaction "${id}": remove "id" to add a new line`,
+        );
+      }
+    }
+  }
+
+  return {
+    ...fields,
+    category: null,
+    // The array order is the line order
+    subtransactions: lines.map((line, index) => ({
+      ...Object.fromEntries(
+        Object.entries(line).filter(([key]) => SPLIT_LINE_FIELDS.includes(key)),
+      ),
+      sort_order: -(index + 1),
+    })),
+  };
+}
+
+function isSplitLine(value: unknown): value is IDataObject & { amount: number } {
+  return (
+    typeof value === "object" && value !== null && Number.isInteger((value as IDataObject).amount)
+  );
 }
 
 async function handleDeleteTransaction(
